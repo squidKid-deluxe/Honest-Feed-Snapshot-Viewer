@@ -309,7 +309,7 @@ function renderPublisher(snapshot) {
   if (time.utc) parts.push("utc: " + escapeHtml(time.utc));
   if (time.updates != null) parts.push("updates: " + time.updates);
   if (time.runtime != null) parts.push("runtime: " + time.runtime + "s");
-  if (version) parts.push("version: " + escapeHtml(version));
+  if (version && version !== "unknown") parts.push("version: " + escapeHtml(version));
   if (parts.length) {
     const span = document.createElement("span");
     span.textContent = parts.join("  |  ");
