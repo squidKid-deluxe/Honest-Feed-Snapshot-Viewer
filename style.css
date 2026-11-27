@@ -470,6 +470,54 @@ table.final td.price {
   width: 70%;
 }
 
+/* ---------- BTS:BTC sources ---------- */
+
+.btsbtc-sources .section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.btsbtc-sources .section-title .sub {
+  color: #999;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+}
+
+.btsbtc-sources .chart-legend {
+  display: flex;
+  gap: 14px;
+  margin: 2px 0 10px;
+  font-size: 11px;
+  color: #999;
+}
+
+.btsbtc-sources .legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.btsbtc-sources .legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.btsbtc-sources .chart-wrap {
+  overflow-x: auto;
+}
+
+.btsbtc-sources .btsbtc-chart {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+}
+
 .empty {
   font-size: 13px;
   color: #666;

@@ -10,7 +10,7 @@ No build step, no dependencies, no `package.json`, no tests. Open `index.html` i
 
 - Lists `*.json` publisher files via the GitHub Contents API
 - Loads each publisher's latest snapshot commit
-- Renders FINAL FEED, DEX, FOREX, and CEX tables matching `render_price_logs.py` output in [`honest_mpa_price_feeds`](https://github.com/squidKid-deluxe/HONEST-MPA-Price-Feeds)
+- Renders FINAL FEED, DEX, FOREX, CEX tables matching `render_price_logs.py` output, plus a BTS:BTC SOURCES bar chart below CEX matching the HONEST feed calculation in [`honest_mpa_price_feeds`](https://github.com/squidKid-deluxe/HONEST-MPA-Price-Feeds)
 - Marks snapshots whose `prices.time.unix` is older than `STALE_SECONDS` (7200s = 2h) as stale
 
 ## Files

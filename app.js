@@ -328,6 +328,8 @@ function renderPublisher(snapshot) {
     renderSection("FOREX / AGGREGATORS", renderForexTable(forex)),
     renderCexTable(cex)
   );
+  const sourcesEl = renderBtsBtcSources(prices);
+  if (sourcesEl) layout.appendChild(sourcesEl);
   card.appendChild(layout);
 
   outputEl.appendChild(card);
@@ -651,6 +653,251 @@ function renderForexTable(forex) {
 
 function sortedUniq(arr) {
   return [...new Set(arr)].sort();
+}
+
+/* ---------------- BTS:BTC SOURCES ---------------- */
+
+// Mirrors the BTS:BTC median inputs in process_data() in HONEST.py.
+function computeBtsBtcSources(prices) {
+  const cex = (prices && prices.cex) || {};
+  const dex = (prices && prices.dex) || {};
+  const forex = (prices && prices.forex) || {};
+  const feed = (prices && prices.feed) || {};
+  const final = typeof feed["BTS:BTC"] === "number" ? feed["BTS:BTC"] : null;
+
+  const groups = [];
+
+  // DEX: every dex.last key containing BTC, plus the IOB.XRP and BTWTY.EOS crosses.
+  const dexLast = dex.last || {};
+  const dexRows = [];
+  for (const [name, price] of Object.entries(dexLast)) {
+    if (name.includes("BTC")) dexRows.push({ name, price });
+  }
+  for (const asset of ["IOB.XRP", "BTWTY.EOS"]) {
+    if (asset in dexLast) {
+      const token = asset.split(".")[1];
+      const cross = cex[`${token}:BTC`];
+      if (cross && typeof cross.median === "number") {
+        dexRows.push({ name: asset, price: dexLast[asset] * cross.median });
+      }
+    }
+  }
+  groups.push({ kind: "DEX", rows: dexRows });
+
+  // CEX: each exchange's BTS:USDT over the BTC:USDT median, matching HONEST.py.
+  const btsUsdt = (cex["BTS:USDT"] && cex["BTS:USDT"].data) || {};
+  const btcUsdtMedian =
+    cex["BTC:USDT"] && typeof cex["BTC:USDT"].median === "number" ? cex["BTC:USDT"].median : null;
+  const cexRows = [];
+  if (btcUsdtMedian > 0) {
+    for (const [exchange, btsPrice] of Object.entries(btsUsdt)) {
+      if (typeof btsPrice === "number") {
+        cexRows.push({ name: exchange, price: btsPrice / btcUsdtMedian });
+      }
+    }
+  }
+  groups.push({ kind: "CEX", rows: cexRows });
+
+  // AGG: forex BTS:USD over the BTC:USD median.
+  const btcUsd =
+    cex["BTC:USD"] && typeof cex["BTC:USD"].median === "number" ? cex["BTC:USD"].median : null;
+  const aggRows = [];
+  const agg =
+    forex.aggregate && Array.isArray(forex.aggregate["BTS:USD"]) ? forex.aggregate["BTS:USD"] : [];
+  if (btcUsd) {
+    for (const entry of agg) {
+      if (Array.isArray(entry) && typeof entry[0] === "number" && entry[1]) {
+        aggRows.push({ name: entry[1], price: entry[0] / btcUsd });
+      }
+    }
+  }
+  groups.push({ kind: "AGG", rows: aggRows });
+
+  // Drop invalid prices, compute the change, and sort by absolute change.
+  for (const group of groups) {
+    group.rows = group.rows.filter(
+      (row) => typeof row.price === "number" && Number.isFinite(row.price) && row.price > 0
+    );
+    for (const row of group.rows) {
+      row.change = final && final > 0 ? (row.price / final - 1) * 100 : null;
+    }
+    group.rows.sort((a, b) => {
+      const aChange = a.change == null ? -Infinity : Math.abs(a.change);
+      const bChange = b.change == null ? -Infinity : Math.abs(b.change);
+      return bChange - aChange;
+    });
+  }
+
+  return { final, groups: groups.filter((group) => group.rows.length > 0) };
+}
+
+const BTSBTC_GROUP_COLORS = { DEX: "#8cf", CEX: "#6f6", AGG: "#c9f" };
+
+function niceStep(raw) {
+  if (!(raw > 0) || !Number.isFinite(raw)) return 1;
+  const power = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / power;
+  const multiplier = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return multiplier * power;
+}
+
+function buildBtsBtcLegend(rows) {
+  const present = new Set(rows.map((row) => row.kind));
+  return ["DEX", "CEX", "AGG"]
+    .filter((kind) => present.has(kind))
+    .map(
+      (kind) =>
+        `<span class="legend-item"><span class="legend-swatch" style="background:${BTSBTC_GROUP_COLORS[kind]}"></span>${kind}</span>`
+    )
+    .join("");
+}
+
+function buildBtsBtcChart(rows) {
+  const values = rows
+    .map((row) => row.change)
+    .filter((value) => typeof value === "number" && Number.isFinite(value));
+  const minValue = values.length ? Math.min(0, ...values) : 0;
+  const maxValue = values.length ? Math.max(0, ...values) : 0;
+  const span = maxValue - minValue;
+  const padding = span > 0 ? span * 0.08 : 1;
+  const step = niceStep((span + padding * 2) / 5);
+  let domainMin = Math.floor((minValue - padding) / step) * step;
+  let domainMax = Math.ceil((maxValue + padding) / step) * step;
+  if (domainMin === domainMax) {
+    domainMin -= step;
+    domainMax += step;
+  }
+
+  const count = rows.length;
+  const colWidth = 88;
+  const left = 58;
+  const right = 18;
+  const top = 14;
+  const bottom = 86;
+  const width = Math.max(640, left + right + count * colWidth);
+  const height = 330;
+  const plotHeight = height - top - bottom;
+  const yFor = (value) =>
+    top + ((domainMax - value) / (domainMax - domainMin)) * plotHeight;
+  const zeroY = yFor(0);
+  const parts = [];
+
+  parts.push(
+    `<svg class="btsbtc-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="BTS:BTC source deviation from the final feed">`
+  );
+
+  for (let tick = domainMin; tick <= domainMax + step * 1e-6; tick += step) {
+    const y = yFor(tick);
+    const label = `${tick > 0 ? "+" : ""}${Number(tick.toFixed(2))}%`;
+    parts.push(
+      `<line x1="${left}" y1="${y.toFixed(2)}" x2="${width - right}" y2="${y.toFixed(
+        2
+      )}" stroke="#2a2a2a" stroke-width="1" />`
+    );
+    parts.push(
+      `<text x="${left - 8}" y="${(y + 3.5).toFixed(
+        2
+      )}" text-anchor="end" fill="#777" font-size="10">${label}</text>`
+    );
+  }
+
+  parts.push(
+    `<line x1="${left}" y1="${zeroY.toFixed(2)}" x2="${width - right}" y2="${zeroY.toFixed(
+      2
+    )}" stroke="#666" stroke-width="1" />`
+  );
+
+  for (let index = 0; index < count; index += 1) {
+    const row = rows[index];
+    const centerX = left + index * colWidth + colWidth / 2;
+    const barWidth = Math.min(44, colWidth * 0.54);
+    const barX = centerX - barWidth / 2;
+    const color = BTSBTC_GROUP_COLORS[row.kind] || "#8cf";
+    const value = row.change;
+
+    if (typeof value === "number" && Number.isFinite(value)) {
+      const valueY = yFor(value);
+      const barY = Math.min(zeroY, valueY);
+      const barHeight = Math.max(1, Math.abs(zeroY - valueY));
+      const title = `${row.name} · ${fmtNum(sigfig(row.price, 4))} · ${
+        value > 0 ? "+" : ""
+      }${value.toFixed(2)}% vs final`;
+      parts.push(
+        `<rect x="${barX.toFixed(2)}" y="${barY.toFixed(
+          2
+        )}" width="${barWidth.toFixed(2)}" height="${barHeight.toFixed(
+          2
+        )}" rx="2" fill="${color}"><title>${escapeHtml(title)}</title></rect>`
+      );
+    }
+
+    parts.push(
+      `<text x="${centerX.toFixed(2)}" y="${(top + plotHeight + 18).toFixed(
+        2
+      )}" text-anchor="middle" fill="#bbb" font-size="10.5">${escapeHtml(
+        row.name
+      )}</text>`
+    );
+    parts.push(
+      `<text x="${centerX.toFixed(2)}" y="${(top + plotHeight + 34).toFixed(
+        2
+      )}" text-anchor="middle" fill="#8cf" font-size="10">${escapeHtml(
+        fmtNum(sigfig(row.price, 4))
+      )}</text>`
+    );
+  }
+
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+function renderBtsBtcSources(prices) {
+  const { final, groups } = computeBtsBtcSources(prices);
+  if (groups.length === 0) return null;
+
+  const rows = [];
+  for (const group of groups) {
+    for (const row of group.rows) rows.push({ ...row, kind: group.kind });
+  }
+  rows.sort((a, b) => {
+    const aValue = typeof a.change === "number" ? a.change : Infinity;
+    const bValue = typeof b.change === "number" ? b.change : Infinity;
+    return aValue - bValue;
+  });
+
+  const section = document.createElement("section");
+  section.className = "section btsbtc-sources";
+
+  const title = document.createElement("div");
+  title.className = "section-title";
+  const titleText = document.createElement("span");
+  titleText.textContent = "BTS:BTC SOURCES";
+  title.appendChild(titleText);
+  const subtitle = document.createElement("span");
+  subtitle.className = "sub";
+  subtitle.textContent = `final ${
+    final != null ? fmtNum(sigfig(final, 5)) : "—"
+  } · deviation vs final`;
+  title.appendChild(subtitle);
+  section.appendChild(title);
+
+  const legend = document.createElement("div");
+  legend.className = "chart-legend";
+  legend.innerHTML = buildBtsBtcLegend(rows);
+  section.appendChild(legend);
+
+  const wrap = document.createElement("div");
+  wrap.className = "chart-wrap";
+  if (final != null && final > 0) {
+    wrap.innerHTML = buildBtsBtcChart(rows);
+  } else {
+    const note = document.createElement("p");
+    note.className = "empty";
+    note.textContent = "BTS:BTC final unavailable; cannot chart deviation.";
+    wrap.appendChild(note);
+  }
+  section.appendChild(wrap);
+  return section;
 }
 
 // Kick off
