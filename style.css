@@ -508,14 +508,45 @@ table.final td.price {
 }
 
 .btsbtc-sources .chart-wrap {
-  overflow-x: auto;
+  width: 100%;
+  height: 420px;
 }
 
-.btsbtc-sources .btsbtc-chart {
-  display: block;
-  width: 100%;
-  min-width: 640px;
-  height: auto;
+.btsbtc-sources .chart-wrap .js-plotly-plot {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* side-by-side BTS:BTC source charts on desktop, stacked on mobile */
+.charts-row {
+  display: flex;
+  gap: 24px;
+  flex-wrap: wrap;
+  align-items: stretch;
+}
+
+.charts-row > .section {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.charts-row > .section .chart-wrap {
+  flex: 1;
+}
+
+@media (max-width: 900px) {
+  .charts-row {
+    flex-direction: column;
+  }
+  .charts-row > .section {
+    width: 100%;
+    height: auto;
+  }
+  .charts-row > .section .chart-wrap {
+    height: 420px;
+  }
 }
 
 .empty {
