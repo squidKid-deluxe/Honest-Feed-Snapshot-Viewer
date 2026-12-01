@@ -321,7 +321,34 @@ function renderPublisher(snapshot) {
   // FINAL FEED (first, most important)
   const finalFeedEl = renderFinalFeedTable(feed);
 
-  // Layout: FINAL FEED on the right of DEX + FOREX on large displays
+  // Use pre-computed tables when the snapshot carries them; fall back to
+  // legacy derivation for old snapshots that predate the change.
+  const useThin = !!prices.bts_btc_sources;
+
+  if (useThin) {
+    const layout = buildLayout(
+      finalFeedEl ? renderSection("FINAL FEED", finalFeedEl) : null,
+      renderSection("DEX", renderDexTableFromSnapshot(prices.dex_table)),
+      renderSection("FOREX / AGGREGATORS", renderForexTableFromSnapshot(prices.forex_table)),
+      renderCexTablesFromSnapshot(prices.cex_tables)
+    );
+    const sourcesEl = renderBtsBtcSourcesFromSnapshot(prices.bts_btc_sources, feed["BTS:BTC"]);
+    const charts = [];
+    if (sourcesEl) {
+      const chartsRow = document.createElement("div");
+      chartsRow.className = "charts-row";
+      chartsRow.appendChild(sourcesEl.section);
+      charts.push(sourcesEl);
+      layout.appendChild(chartsRow);
+    }
+    card.appendChild(layout);
+    outputEl.appendChild(card);
+    renderBtsBtcChartPlotly(sourcesEl.chartEl, sourcesEl.title, sourcesEl.rows, sourcesEl.barWidth);
+    setStatus(`Rendered snapshot for ${escapeHtml(account)}.`, "ok");
+    return;
+  }
+
+  // Legacy path: derive everything in the browser (old snapshots).
   const layout = buildLayout(
     finalFeedEl ? renderSection("FINAL FEED", finalFeedEl) : null,
     renderSection("DEX", renderDexTable(dex)),
@@ -674,6 +701,162 @@ function sortedUniq(arr) {
   return [...new Set(arr)].sort();
 }
 
+/* ---------------- THIN SNAPSHOT RENDERERS (pre-computed tables) ---------------- */
+
+// Display a price cell; values are already sigfig'd by the producer.
+function cellPrice(v) {
+  if (v == null || v === -1) return "—";
+  return fmtNum(v);
+}
+
+// DEX: pre-computed {gateways, tokens, rows: [{token, values: {gateway: price}}]}
+function renderDexTableFromSnapshot(dex_table) {
+  if (!dex_table) return null;
+  const { gateways, tokens, rows } = dex_table;
+  const table = document.createElement("table");
+  table.className = "honest";
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  headerRow.innerHTML = `<th></th>${gateways.map((g) => `<th>${escapeHtml(g)}</th>`).join("")}`;
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (const row of rows) {
+    const cells = [`<td class="pair cell-dim">${escapeHtml(row.token)}</td>`];
+    for (const g of gateways) {
+      const v = row.values[g];
+      let cls = "cell-yellow";
+      if (v != null && v !== -1) cls = "cell-green";
+      cells.push(`<td class="price ${cls}">${cellPrice(v)}</td>`);
+    }
+    const tr = document.createElement("tr");
+    tr.innerHTML = cells.join("");
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  return wrapTable(table);
+}
+
+// CEX: pre-computed [{quote, pairs, exchanges, rows: [{name, values: {pair: price}}, {name: "median"}]}]
+function renderCexTablesFromSnapshot(cex_tables) {
+  if (!cex_tables || cex_tables.length === 0) return null;
+  const container = document.createElement("div");
+  container.style.display = "block";
+  container.style.gap = "12px";
+  for (const t of cex_tables) {
+    const { quote, pairs, exchanges, rows } = t;
+    const exSection = document.createElement("section");
+    exSection.className = "section";
+    const title = document.createElement("div");
+    title.className = "section-title";
+    title.textContent = `${quote} BASE`;
+    exSection.appendChild(title);
+    const table = document.createElement("table");
+    table.className = "honest";
+    const thead = document.createElement("thead");
+    const headerRow = document.createElement("tr");
+    headerRow.innerHTML = `<th></th>${pairs.map((p) => `<th>${escapeHtml(p)}</th>`).join("")}`;
+    thead.appendChild(headerRow);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    for (const row of rows) {
+      const isMedian = row.name === "median";
+      const cells = [
+        `<td class="pair ${isMedian ? "cell-purple" : "cell-dim"}">${escapeHtml(row.name)}</td>`,
+      ];
+      for (const p of pairs) {
+        const v = row.values[p];
+        let cls;
+        if (isMedian) cls = "cell-cyan";
+        else if (v != null && v !== -1) cls = "cell-green";
+        else cls = "cell-yellow";
+        cells.push(`<td class="price ${cls}">${cellPrice(v)}</td>`);
+      }
+      const tr = document.createElement("tr");
+      tr.innerHTML = cells.join("");
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    exSection.appendChild(wrapTable(table));
+    container.appendChild(exSection);
+  }
+  return container;
+}
+
+// FOREX: pre-computed {pairs, sources, rows: [{source, values: {pair: price}}, {source: "median"}]}
+function renderForexTableFromSnapshot(forex_table) {
+  if (!forex_table) return null;
+  const { pairs, sources, rows } = forex_table;
+  const table = document.createElement("table");
+  table.className = "honest";
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  headerRow.innerHTML = `<th></th>${pairs.map((p) => `<th>${escapeHtml(p)}</th>`).join("")}`;
+  thead.appendChild(headerRow);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (let rdx = 0; rdx < rows.length; rdx++) {
+    const row = rows[rdx];
+    const isMedian = row.source === "median";
+    const cells = [
+      `<td class="pair ${isMedian ? "cell-purple" : "cell-dim"}">${escapeHtml(row.source)}</td>`,
+    ];
+    for (const p of pairs) {
+      const v = row.values[p];
+      let cls;
+      if (isMedian) cls = "cell-cyan";
+      else if (v != null && v !== -1) cls = "cell-green";
+      else cls = "cell-yellow";
+      cells.push(`<td class="price ${cls}">${cellPrice(v)}</td>`);
+    }
+    const tr = document.createElement("tr");
+    tr.innerHTML = cells.join("");
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  return wrapTable(table);
+}
+
+// BTS:BTC sources: pre-computed [{name, kind, price}] — only math is deviation vs final
+function computeBtsBtcSourcesFromSnapshot(bts_btc_sources, final) {
+  if (!bts_btc_sources || bts_btc_sources.length === 0 || !final) return null;
+  const rows = bts_btc_sources.map((s) => ({
+    name: s.name,
+    kind: s.kind,
+    price: s.price,
+    change: final && final > 0 ? (s.price / final - 1) * 100 : null,
+  }));
+  return { final, rows };
+}
+
+function renderBtsBtcSourcesFromSnapshot(bts_btc_sources, final) {
+  const result = computeBtsBtcSourcesFromSnapshot(bts_btc_sources, final);
+  if (!result) return null;
+  const { rows } = result;
+  const validRows = rows.filter((r) => typeof r.change === "number" && Number.isFinite(r.change));
+  if (validRows.length === 0) return null;
+  const section = document.createElement("section");
+  section.className = "section btsbtc-per-source";
+  const title = document.createElement("div");
+  title.className = "section-title";
+  const titleText = document.createElement("span");
+  titleText.textContent = "BTS:BTC PER SOURCE";
+  title.appendChild(titleText);
+  const subtitle = document.createElement("span");
+  subtitle.className = "sub";
+  subtitle.textContent = `final ${fmtNum(sigfig(final, 5))} · each source's price deviation vs final`;
+  title.appendChild(subtitle);
+  section.appendChild(title);
+  const wrap = document.createElement("div");
+  wrap.className = "chart-wrap";
+  const chartDiv = document.createElement("div");
+  chartDiv.id = "btsbtc-per-source-thin";
+  wrap.appendChild(chartDiv);
+  section.appendChild(wrap);
+  return { section, chartEl: chartDiv, title: "BTS:BTC per Source (pre-computed)", rows: validRows, barWidth: 0.8 };
+}
+
+
 /* ---------------- BTS:BTC SOURCES ---------------- */
 
 // Mirrors the BTS:BTC median inputs in process_data() in HONEST.py.
@@ -686,41 +869,50 @@ function computeBtsBtcSources(prices) {
 
   const groups = [];
 
-  // DEX: every dex.last key containing BTC (already in BTC terms), plus every
-  // non-BTC quote convertible to BTC terms via a cex median. Which assets
-  // qualify is read straight from the snapshot (dex.last + cex medians), not
-  // hardcoded here. Non-BTC quotes use "${token}:BTC" (mul) when available,
-  // otherwise "BTC:${token}" (div), matching process_data() in HONEST.py.
+  // DEX: every gateway contributes one averaged BTC price (matches
+  // gather_dex_btsbtc / process_data() in HONEST.py). Group non-BTC quotes by
+  // gateway, convert each to BTC terms, then average into one price per
+  // gateway. Which gateways qualify is read straight from the snapshot
+  // (dex.last + cex medians), not hardcoded here.
   const dexLast = dex.last || {};
-  const dexRows = [];
+  const dexByGateway = {};
   for (const [name, price] of Object.entries(dexLast)) {
-    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) continue;
-    if (name.includes("BTC")) {
-      dexRows.push({ name, price });
+    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0)
       continue;
-    }
-    const token = name.split(".")[1];
+    const gateway = name.split(".")[0];
+    if (!(gateway in dexByGateway)) dexByGateway[gateway] = [];
     let converted = null;
-    const quotePair = cex[`${token}:BTC`];
-    if (quotePair && typeof quotePair.median === "number" && quotePair.median > 0) {
-      converted = price * quotePair.median;
+    if (name.includes("BTC")) {
+      converted = price;
     } else {
-      const basePair = cex[`BTC:${token}`];
-      if (basePair && typeof basePair.median === "number" && basePair.median > 0) {
-        converted = price / basePair.median;
+      const token = name.split(".")[1];
+      const quotePair = cex[`${token}:BTC`];
+      if (quotePair && typeof quotePair.median === "number" && quotePair.median > 0) {
+        converted = price * quotePair.median;
+      } else {
+        const basePair = cex[`BTC:${token}`];
+        if (basePair && typeof basePair.median === "number" && basePair.median > 0) {
+          converted = price / basePair.median;
+        }
       }
     }
-    if (converted != null) dexRows.push({ name, price: converted });
+    if (converted != null) dexByGateway[gateway].push(converted);
+  }
+  const dexRows = [];
+  for (const [gateway, vals] of Object.entries(dexByGateway)) {
+    dexRows.push({ name: gateway, price: vals.reduce((a, b) => a + b, 0) / vals.length });
   }
   groups.push({ kind: "DEX", rows: dexRows });
 
   // CEX: each exchange's BTS:USDT over the BTC:USDT median, matching HONEST.py.
+  // _implied entries are intermediaries - exclude so each exchange appears once.
   const btsUsdt = (cex["BTS:USDT"] && cex["BTS:USDT"].data) || {};
   const btcUsdtMedian =
     cex["BTC:USDT"] && typeof cex["BTC:USDT"].median === "number" ? cex["BTC:USDT"].median : null;
   const cexRows = [];
   if (btcUsdtMedian > 0) {
     for (const [exchange, btsPrice] of Object.entries(btsUsdt)) {
+      if (exchange.endsWith("_implied")) continue;
       if (typeof btsPrice === "number") {
         cexRows.push({ name: exchange, price: btsPrice / btcUsdtMedian });
       }
@@ -816,6 +1008,7 @@ function computeBtsBtcAllSources(prices) {
   const btcData =
     cex["BTS:BTC"] && cex["BTS:BTC"].data ? cex["BTS:BTC"].data : {};
   for (const [exchange, price] of Object.entries(btcData)) {
+    if (exchange.endsWith("_implied")) continue;
     if (typeof price !== "number" || !Number.isFinite(price) || price <= 0)
       continue;
     rows.push({
