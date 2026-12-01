@@ -333,12 +333,10 @@ function renderPublisher(snapshot) {
       renderCexTablesFromSnapshot(prices.cex_tables)
     );
     const sourcesEl = renderBtsBtcSourcesFromSnapshot(prices.bts_btc_sources, feed["BTS:BTC"]);
-    const charts = [];
     if (sourcesEl) {
       const chartsRow = document.createElement("div");
-      chartsRow.className = "charts-row";
+      chartsRow.className = "charts-row single-chart";
       chartsRow.appendChild(sourcesEl.section);
-      charts.push(sourcesEl);
       layout.appendChild(chartsRow);
     }
     card.appendChild(layout);
@@ -355,30 +353,20 @@ function renderPublisher(snapshot) {
     renderSection("FOREX / AGGREGATORS", renderForexTable(forex)),
     renderCexTable(cex)
   );
-  const sourcesEl = renderBtsBtcSourcesPlotly(prices);
+  // Only the per-source chart (the grouped one looks identical).
   const allSourcesEl = renderBtsBtcAllSourcesPlotly(prices);
-  const charts = [];
-  if (sourcesEl || allSourcesEl) {
+  if (allSourcesEl) {
     const chartsRow = document.createElement("div");
-    chartsRow.className = "charts-row";
-    if (sourcesEl) {
-      chartsRow.appendChild(sourcesEl.section);
-      charts.push(sourcesEl);
-    }
-    if (allSourcesEl) {
-      chartsRow.appendChild(allSourcesEl.section);
-      charts.push(allSourcesEl);
-    }
+    chartsRow.className = "charts-row single-chart";
+    chartsRow.appendChild(allSourcesEl.section);
     layout.appendChild(chartsRow);
+    card.appendChild(layout);
+    outputEl.appendChild(card);
+    renderBtsBtcChartPlotly(allSourcesEl.chartEl, allSourcesEl.title, allSourcesEl.rows, allSourcesEl.barWidth);
+  } else {
+    card.appendChild(layout);
+    outputEl.appendChild(card);
   }
-  card.appendChild(layout);
-
-  // Plotly needs elements attached to the DOM before newPlot looks them up by id
-  outputEl.appendChild(card);
-  for (const chart of charts) {
-    renderBtsBtcChartPlotly(chart.chartEl, chart.title, chart.rows, chart.barWidth);
-  }
-
   setStatus(`Rendered snapshot for ${escapeHtml(account)}.`, "ok");
 }
 
@@ -833,7 +821,10 @@ function renderBtsBtcSourcesFromSnapshot(bts_btc_sources, final) {
   const result = computeBtsBtcSourcesFromSnapshot(bts_btc_sources, final);
   if (!result) return null;
   const { rows } = result;
-  const validRows = rows.filter((r) => typeof r.change === "number" && Number.isFinite(r.change));
+  const validRows = rows
+    .filter((r) => typeof r.change === "number" && Number.isFinite(r.change))
+    // largest deviation first
+    .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   if (validRows.length === 0) return null;
   const section = document.createElement("section");
   section.className = "section btsbtc-per-source";
@@ -1065,11 +1056,11 @@ function btsBtcLayout(barWidth) {
     bargap: 0.15,
     paper_bgcolor: "#0d1014",
     plot_bgcolor: "#0d1014",
-    font: { color: "#e0e0e0", size: 11 },
+    font: { color: "#e0e0e0", size: 14 },
     xaxis: {
       tickangle: -45,
       automargin: true,
-      tickfont: { size: 10, color: "#999" },
+      tickfont: { size: 12, color: "#999" },
       gridcolor: "#2a2a2a",
       zerolinecolor: "#666",
     },
@@ -1078,7 +1069,7 @@ function btsBtcLayout(barWidth) {
       zeroline: true,
       zerolinecolor: "#666",
       tickformat: ".2f",
-      tickfont: { size: 10, color: "#999" },
+      tickfont: { size: 12, color: "#999" },
       gridcolor: "#2a2a2a",
     },
     shapes: [
@@ -1113,7 +1104,7 @@ function renderBtsBtcChartPlotly(containerEl, title, rows, barWidth) {
   ];
 
   const layout = btsBtcLayout(barWidth);
-  layout.title = { text: title, x: 0.5, xanchor: "center" };
+  layout.title = { text: title, x: 0.5, xanchor: "center", font: { size: 16 } };
 
   Plotly.newPlot(containerEl, data, layout, { responsive: true });
 }
